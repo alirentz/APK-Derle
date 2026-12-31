@@ -4,13 +4,15 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write   # APK'yı "Releases" bölümünde yayınlamak için
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # Depoya yalnızca zip yüklendiyse açar (telefondan yükleme kolaylığı)
       - name: Zip varsa aç
         run: |
           if [ ! -f settings.gradle.kts ] && ls ./*.zip >/dev/null 2>&1; then
@@ -27,9 +29,19 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Derle
-        run: gradle :app:assembleDebug --stacktrace -PcatalogUrl="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/sunucu/"
+        run: |
+          echo "CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          gradle :app:assembleDebug --stacktrace -PappVersionCode=$((100 + GITHUB_RUN_NUMBER)) -PupdateRepo="$GITHUB_REPOSITORY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: kitaplik-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Sürüm yayınla (uygulama güncellemeyi buradan görür)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk kitaplik.apk
+          gh release create "v$CODE" kitaplik.apk --title "Kitaplık $CODE" --notes "Otomatik derleme" --latest \
+            || gh release upload "v$CODE" kitaplik.apk --clobber
